@@ -21,7 +21,8 @@ import {
   ShieldCheck,
   RotateCcw,
   Sparkles,
-  Cloud
+  Cloud,
+  Workflow
 } from 'lucide-react';
 import { AgentNode, DryRunNodeStatus, NodePriority, NodeType, ReorderStrategy } from '../types';
 import PipelineFlowchart from './PipelineFlowchart';
@@ -115,6 +116,7 @@ interface ArchitectureCanvasProps {
   dryRunNodeStates?: Record<string, DryRunNodeStatus>;
   cloudProvider?: CloudProviderId;
   onCloudProviderChange?: (provider: CloudProviderId) => void;
+  onJumpToFlowchart?: () => void;
 }
 
 const nodeTypes: { type: NodeType; label: string; bg: string; icon: any; desc: string }[] = [
@@ -153,7 +155,8 @@ export default function ArchitectureCanvas({
   onResetToDefault,
   dryRunNodeStates,
   cloudProvider = 'aws',
-  onCloudProviderChange
+  onCloudProviderChange,
+  onJumpToFlowchart
 }: ArchitectureCanvasProps) {
   const [reorderStrategy, setReorderStrategy] = useState<ReorderStrategy>('stage_priority');
   const [showValidationPanel, setShowValidationPanel] = useState<boolean>(false);
@@ -308,6 +311,18 @@ export default function ArchitectureCanvas({
                 ))}
               </select>
             </div>
+          )}
+          {onJumpToFlowchart && (
+            <button
+              type="button"
+              onClick={onJumpToFlowchart}
+              disabled={nodes.length === 0}
+              id="btn-jump-mermaid-flowchart"
+              className="inline-flex items-center gap-1.5 rounded-none border border-gray-300 bg-white px-3 py-2 text-[11px] font-sans font-bold uppercase tracking-[0.14em] text-[#1a1a1a] hover:border-[#1a1a1a] transition-colors disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Workflow className="h-3.5 w-3.5" />
+              Mermaid Flowchart
+            </button>
           )}
           <button
             onClick={handleValidateAndReorder}

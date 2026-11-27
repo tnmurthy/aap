@@ -449,7 +449,11 @@ export default function ArchitectureDiagramsPanel({
               </div>
             </div>
             {viewMode === 'visual' ? (
-              <MermaidDiagram code={bundle.projectedHld} className="flex-grow" />
+              <MermaidDiagram
+                code={bundle.projectedHld}
+                className="flex-grow"
+                exportFilenameBase={`projected-hld-${cloudProvider}`}
+              />
             ) : (
               <pre className="p-4 bg-[#161616] text-sky-200 font-mono text-[10.5px] leading-relaxed overflow-x-auto max-h-[380px] overflow-y-auto flex-grow">
                 <code>{bundle.projectedHld}</code>
@@ -492,7 +496,11 @@ export default function ArchitectureDiagramsPanel({
               </div>
             </div>
             {viewMode === 'visual' ? (
-              <MermaidDiagram code={bundle.recommendedHld} className="flex-grow" />
+              <MermaidDiagram
+                code={bundle.recommendedHld}
+                className="flex-grow"
+                exportFilenameBase={`recommended-hld-${cloudProvider}`}
+              />
             ) : (
               <pre className="p-4 bg-[#161616] text-emerald-300 font-mono text-[10.5px] leading-relaxed overflow-x-auto max-h-[380px] overflow-y-auto flex-grow">
                 <code>{bundle.recommendedHld}</code>
@@ -600,7 +608,10 @@ export default function ArchitectureDiagramsPanel({
           </div>
 
           {viewMode === 'visual' ? (
-            <MermaidDiagram code={activeSequenceMermaid} />
+            <MermaidDiagram
+              code={activeSequenceMermaid}
+              exportFilenameBase={`lld-sequence-${sequenceVariant}-${cloudProvider}`}
+            />
           ) : (
             <pre className="p-4 bg-[#161616] text-emerald-300 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-[460px] overflow-y-auto">
               <code>{activeSequenceMermaid}</code>
@@ -632,7 +643,10 @@ export default function ArchitectureDiagramsPanel({
           </div>
 
           {viewMode === 'visual' ? (
-            <MermaidDiagram code={bundle.recommendedStateDiagram} />
+            <MermaidDiagram
+              code={bundle.recommendedStateDiagram}
+              exportFilenameBase={`lld-state-machine-${cloudProvider}`}
+            />
           ) : (
             <pre className="p-4 bg-[#161616] text-amber-200 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-[460px] overflow-y-auto">
               <code>{bundle.recommendedStateDiagram}</code>

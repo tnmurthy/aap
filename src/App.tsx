@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ArrowUpRight,
   Briefcase,
@@ -12,6 +12,7 @@ import ArchitectureCanvas, { loadSavedArchitectureNodes } from './components/Arc
 import AcceleratorAdvisor from './components/AcceleratorAdvisor';
 import BackendWorkbench, { SpecFormatTab } from './components/BackendWorkbench';
 import BusinessFinanceView from './components/BusinessFinanceView';
+import PipelineMermaidExporter from './components/PipelineMermaidExporter';
 import { getDefaultPriorityForNode, validateAllWorkflows } from './utils/workflowValidator';
 import { WORKFLOW_PRESETS, clonePresetNodes } from './data/workflowPresets';
 import { CLOUD_PROVIDERS, CLOUD_PROVIDER_LIST, CloudProviderId } from './utils/cloudProviders';
@@ -71,6 +72,11 @@ export default function App() {
     }, 80);
   };
 
+  const handleJumpToMermaidFlowchart = () => {
+    const target = document.getElementById('panel-mermaid-flowchart-exporter');
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const activeCloud = CLOUD_PROVIDERS[cloudProvider];
 
   const activePresetId = useMemo(() => {
@@ -110,6 +116,8 @@ export default function App() {
     evaluatePipeline(cloned, { forceRefresh: false });
   };
 
+  const evalRequestIdRef = useRef(0);
+
   // Auto-evaluation on mounting to seed workspace immediately
   useEffect(() => {
     evaluatePipeline(undefined, { forceRefresh: false });
@@ -119,6 +127,7 @@ export default function App() {
     overrideNodes?: AgentNode[],
     options?: { forceRefresh?: boolean }
   ) => {
+    const requestId = ++evalRequestIdRef.current;
     const activeNodes = Array.isArray(overrideNodes) ? overrideNodes : nodes;
     const forceRefresh = options?.forceRefresh ?? !Array.isArray(overrideNodes);
     setIsEvaluating(true);
@@ -143,6 +152,8 @@ export default function App() {
         metricRes.json().catch(() => ({}))
       ]);
 
+      if (requestId !== evalRequestIdRef.current) return;
+
       if (metricRes.ok && metricData.comparison) {
         setComparison(metricData.comparison);
       }
@@ -155,9 +166,12 @@ export default function App() {
         );
       }
     } catch {
+      if (requestId !== evalRequestIdRef.current) return;
       setEvaluationError('Network error while contacting the evaluation service. Please retry.');
     } finally {
-      setIsEvaluating(false);
+      if (requestId === evalRequestIdRef.current) {
+        setIsEvaluating(false);
+      }
     }
   };
 
@@ -492,6 +506,7 @@ export default function App() {
                   dryRunNodeStates={dryRunNodeStates}
                   cloudProvider={cloudProvider}
                   onCloudProviderChange={setCloudProvider}
+                  onJumpToFlowchart={handleJumpToMermaidFlowchart}
                 />
               </div>
             </div>
@@ -525,6 +540,9 @@ export default function App() {
               </div>
             </aside>
           </main>
+
+          {/* Mermaid.js Architecture Flowchart Visualizer & Downloadable PNG/SVG Exporter */}
+          <PipelineMermaidExporter nodes={nodes} cloudProvider={cloudProvider} />
 
           {/* Backend Engineering Workbench: Cloud LLD Code, Specs, Mermaid HLD/LLD, Payload Dry-Run & Endpoint Simulator */}
           <BackendWorkbench
