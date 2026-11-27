@@ -37,6 +37,8 @@ import {
 import DifferentialVisualizer from './DifferentialVisualizer';
 import AcceleratorAdvisor from './AcceleratorAdvisor';
 import VolumeSensitivityChart from './VolumeSensitivityChart';
+import StageSpendDonutChart from './StageSpendDonutChart';
+import LongTermRoiProjectionChart from './LongTermRoiProjectionChart';
 import StrategicVisualizationSelector from './StrategicVisualizationSelector';
 
 interface BusinessFinanceViewProps {
@@ -541,6 +543,13 @@ export default function BusinessFinanceView({
           onSelectVolume={onMonthlyRunsChange}
         />
 
+        {/* Interactive Recharts Monthly Compute Spend Distribution Donut Chart */}
+        <StageSpendDonutChart
+          forecast={forecast}
+          cloudProvider={cloudProvider}
+          onSwitchToDeveloper={onSwitchToDeveloper}
+        />
+
         {/* Per-Stage Spend Attribution Table */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
@@ -640,6 +649,15 @@ export default function BusinessFinanceView({
           )}
         </div>
       </section>
+
+      {/* 2A. Long-Term ROI & Payback Projection Chart */}
+      <LongTermRoiProjectionChart
+        nodes={nodes}
+        forecast={forecast}
+        cloudProvider={cloudProvider}
+        selectedCohort={selectedCohort}
+        onSwitchToDeveloper={onSwitchToDeveloper}
+      />
 
       {/* 2B. Competitive ROI vs. Historical Industry Benchmarks */}
       <section

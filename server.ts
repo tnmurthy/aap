@@ -2,7 +2,7 @@ import express from "express";
 import path from "path";
 import dotenv from "dotenv";
 import { createServer as createViteServer } from "vite";
-import { GoogleGenAI, Type, GenerateContentParameters } from "@google/genai";
+import { GoogleGenAI, Type, ThinkingLevel, GenerateContentParameters } from "@google/genai";
 
 dotenv.config();
 
@@ -21,6 +21,7 @@ const FALLBACK_MODEL = "gemini-3.1-flash-lite";
 const EVALUATION_CACHE_TTL_MS = 15 * 60 * 1000;
 const EVALUATION_CACHE_MAX_ENTRIES = 50;
 const evaluationCache = new Map<string, { report: unknown; cachedAt: number }>();
+const inFlightEvaluations = new Map<string, Promise<Record<string, unknown>>>();
 
 function getCachedEvaluation(cacheKey: string): unknown | null {
   const entry = evaluationCache.get(cacheKey);
@@ -149,6 +150,14 @@ function parseGeminiError(error: any): ParsedGeminiError {
     };
   }
 
+  if (numericStatus === 503 || errorStatusText === "UNAVAILABLE" || rawMessage.includes("UNAVAILABLE")) {
+    return {
+      status: 503,
+      code: "UNAVAILABLE",
+      message: "Gemini API is temporarily experiencing high demand (503). Please retry in a few seconds.",
+    };
+  }
+
   return {
     status: numericStatus >= 400 && numericStatus < 600 ? numericStatus : 500,
     code: errorStatusText || "UPSTREAM_ERROR",
@@ -180,12 +189,26 @@ async function generateWithResilience(
 
   for (let mIdx = 0; mIdx < modelsToTry.length; mIdx++) {
     const model = modelsToTry[mIdx];
-    const maxAttempts = 2;
+    const maxAttempts = mIdx === 0 ? 3 : 2;
+    const hasNextModel = mIdx < modelsToTry.length - 1;
+
+    // Use LOW thinking level on gemini-4-hydrogen to lower latency & overload exposure
+    const modelConfig =
+      model === PRIMARY_MODEL
+        ? {
+            ...params.config,
+            thinkingConfig: {
+              ...(params.config?.thinkingConfig ?? {}),
+              thinkingLevel: ThinkingLevel.LOW,
+            },
+          }
+        : params.config;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         return await ai.models.generateContent({
           ...params,
+          config: modelConfig,
           model,
         });
       } catch (err) {
@@ -197,17 +220,24 @@ async function generateWithResilience(
           throw err;
         }
 
-        // If quota exhausted or model not found on primary model, try secondary active free-tier model
-        if ((parsed.status === 429 || parsed.status === 404) && mIdx < modelsToTry.length - 1) {
+        // If quota exhausted or model not found on primary model, switch immediately to fallback model
+        if ((parsed.status === 429 || parsed.status === 404) && hasNextModel) {
           console.warn(`[Gemini] ${model} returned ${parsed.status} (${parsed.code}); switching to ${modelsToTry[mIdx + 1]}.`);
           break;
         }
 
-        // Exponential backoff for transient 5xx or tiny per-second throttles
+        // Exponential backoff with jitter for transient 5xx or tiny per-second throttles
         if (attempt < maxAttempts - 1 && isRetryableTransientError(parsed)) {
-          const delayMs = 600 * Math.pow(2, attempt);
-          await sleep(delayMs);
+          const baseDelay = 700 * Math.pow(2, attempt);
+          const jitter = Math.floor(Math.random() * 250);
+          await sleep(baseDelay + jitter);
           continue;
+        }
+
+        // If retries on primary model are exhausted due to transient 5xx/503, fail over to secondary active model
+        if (hasNextModel && isRetryableTransientError(parsed)) {
+          console.warn(`[Gemini] ${model} exhausted retries with ${parsed.status} (${parsed.code}); failing over to ${modelsToTry[mIdx + 1]}.`);
+          break;
         }
 
         throw err;
@@ -244,7 +274,16 @@ app.post("/api/evaluate-architecture", async (req, res) => {
       }
     }
 
-    const prompt = `You are an expert Solutions Architect and Evaluator for the Anthropic & AWS Agentic AI Accelerator.
+    if (!forceRefresh) {
+      const pending = inFlightEvaluations.get(cacheKey);
+      if (pending) {
+        const sharedReport = await pending;
+        return res.json({ evaluation: sharedReport, cached: true });
+      }
+    }
+
+    const evaluationPromise = (async () => {
+      const prompt = `You are an expert Solutions Architect and Evaluator for the Anthropic & AWS Agentic AI Accelerator.
 Analyze this proposed Agentic AI System Architecture which consists of these configured pipeline nodes:
 ${JSON.stringify(nodes, null, 2)}
 
@@ -267,54 +306,65 @@ Return your response in strict JSON format matching this schema:
   "recommendations": ["string", "string", "string"]
 }`;
 
-    const response = await generateWithResilience({
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            overallScore: { type: Type.NUMBER },
-            eligibilityVerdict: { type: Type.STRING },
-            feedback: {
-              type: Type.OBJECT,
-              properties: {
-                autonomy: {
-                  type: Type.OBJECT,
-                  properties: { score: { type: Type.NUMBER }, text: { type: Type.STRING } },
-                  required: ["score", "text"]
+      const response = await generateWithResilience({
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              overallScore: { type: Type.NUMBER },
+              eligibilityVerdict: { type: Type.STRING },
+              feedback: {
+                type: Type.OBJECT,
+                properties: {
+                  autonomy: {
+                    type: Type.OBJECT,
+                    properties: { score: { type: Type.NUMBER }, text: { type: Type.STRING } },
+                    required: ["score", "text"]
+                  },
+                  toolUse: {
+                    type: Type.OBJECT,
+                    properties: { score: { type: Type.NUMBER }, text: { type: Type.STRING } },
+                    required: ["score", "text"]
+                  },
+                  architecture: {
+                    type: Type.OBJECT,
+                    properties: { score: { type: Type.NUMBER }, text: { type: Type.STRING } },
+                    required: ["score", "text"]
+                  },
+                  businessValue: {
+                    type: Type.OBJECT,
+                    properties: { score: { type: Type.NUMBER }, text: { type: Type.STRING } },
+                    required: ["score", "text"]
+                  }
                 },
-                toolUse: {
-                  type: Type.OBJECT,
-                  properties: { score: { type: Type.NUMBER }, text: { type: Type.STRING } },
-                  required: ["score", "text"]
-                },
-                architecture: {
-                  type: Type.OBJECT,
-                  properties: { score: { type: Type.NUMBER }, text: { type: Type.STRING } },
-                  required: ["score", "text"]
-                },
-                businessValue: {
-                  type: Type.OBJECT,
-                  properties: { score: { type: Type.NUMBER }, text: { type: Type.STRING } },
-                  required: ["score", "text"]
-                }
+                required: ["autonomy", "toolUse", "architecture", "businessValue"]
               },
-              required: ["autonomy", "toolUse", "architecture", "businessValue"]
+              recommendations: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING }
+              }
             },
-            recommendations: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING }
-            }
-          },
-          required: ["overallScore", "eligibilityVerdict", "feedback", "recommendations"]
+            required: ["overallScore", "eligibilityVerdict", "feedback", "recommendations"]
+          }
         }
-      }
-    });
+      });
 
-    const report = parseJsonResponse<Record<string, unknown>>(response.text);
-    setCachedEvaluation(cacheKey, report);
-    res.json({ evaluation: report });
+      const report = parseJsonResponse<Record<string, unknown>>(response.text);
+      setCachedEvaluation(cacheKey, report);
+      return report;
+    })();
+
+    inFlightEvaluations.set(cacheKey, evaluationPromise);
+    try {
+      const report = await evaluationPromise;
+      res.json({ evaluation: report });
+    } finally {
+      if (inFlightEvaluations.get(cacheKey) === evaluationPromise) {
+        inFlightEvaluations.delete(cacheKey);
+      }
+    }
 
   } catch (error: any) {
     const parsed = parseGeminiError(error);

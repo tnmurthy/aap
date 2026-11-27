@@ -829,6 +829,233 @@ export function computeCompetitiveRoiBenchmarks(
   };
 }
 
+export type RoiProjectionHorizon = 12 | 24 | 36;
+export type RoiBaselineBenchmark = 'monolithic' | 'peer_median' | 'legacy_rpa';
+
+export interface LongTermRoiPoint {
+  month: number;
+  monthLabel: string;
+  plannedRuns: number;
+  effectiveRuns: number;
+  activeTierLabel: string;
+  monthlyAgenticCost: number;
+  monthlyBaselineCost: number;
+  monthlyReworkSavings: number;
+  monthlyNetBenefit: number;
+  cumulativeAgenticInvestment: number;
+  cumulativeGrossSavings: number;
+  cumulativeNetRoiUsd: number;
+  roiPct: number;
+}
+
+export interface LongTermRoiProjection {
+  horizonMonths: RoiProjectionHorizon;
+  baselineId: RoiBaselineBenchmark;
+  baselineLabel: string;
+  monthlyGrowthRatePct: number;
+  implementationCostUsd: number;
+  architectureEfficiencyScore: number;
+  costEfficiencyPct: number;
+  reliabilityAdvantagePts: number;
+  horizonNetRoiUsd: number;
+  horizonGrossSavingsUsd: number;
+  horizonAgenticTotalSpendUsd: number;
+  horizonRoiPct: number;
+  paybackMonth: number | null;
+  breakEvenPoint: LongTermRoiPoint | null;
+  endingMonthlyRuns: number;
+  points: LongTermRoiPoint[];
+}
+
+export function computeLongTermRoiProjection(params: {
+  nodes: AgentNode[];
+  forecast: FinanceForecastSummary;
+  horizonMonths?: RoiProjectionHorizon;
+  baselineId?: RoiBaselineBenchmark;
+  monthlyGrowthRatePct?: number;
+  selectedCohort?: IndustryCohortId;
+}): LongTermRoiProjection {
+  const {
+    nodes,
+    forecast,
+    horizonMonths = 36,
+    baselineId = 'monolithic',
+    monthlyGrowthRatePct = 3,
+    selectedCohort = 'auto'
+  } = params;
+
+  const resolvedCohortId =
+    selectedCohort === 'auto' ? detectIndustryCohort(nodes) : selectedCohort;
+  const cohort = COHORT_PROFILES[resolvedCohortId];
+
+  const totalTools = nodes.reduce((sum, n) => sum + (n.tools?.length || 0), 0);
+  const implementationCostUsd =
+    nodes.length === 0
+      ? 0
+      : Math.round(
+          6_500 +
+            nodes.length * 1_850 +
+            totalTools * 750 +
+            forecast.safeguardCount * 1_200
+        );
+
+  const baselineConfig =
+    baselineId === 'peer_median'
+      ? {
+          label: `${cohort.label} Peer Median`,
+          costPer10k: cohort.peerMedianCostPer10k,
+          reliabilityPct: cohort.peerMedianReliabilityPct
+        }
+      : baselineId === 'legacy_rpa'
+        ? {
+            label: 'Legacy RPA + Manual Exception Desk',
+            costPer10k: cohort.rpaLegacyCostPer10k,
+            reliabilityPct: cohort.rpaLegacyReliabilityPct
+          }
+        : {
+            label: 'Monolithic Single-Prompt Baseline',
+            costPer10k: forecast.monolithicCostPer10k,
+            reliabilityPct: forecast.monolithicReliabilityPct
+          };
+
+  const monthlyGrowthRate = Math.max(0, monthlyGrowthRatePct) / 100;
+  const reliabilityAdvantagePts = Number(
+    (forecast.reliabilityPct - baselineConfig.reliabilityPct).toFixed(1)
+  );
+  const preventedFailureRatio = Math.max(0, reliabilityAdvantagePts / 100);
+
+  // Architecture efficiency index (0–100) derived from cost delta, reliability, latency, and validation readiness
+  const costAdvantagePct =
+    baselineConfig.costPer10k > 0
+      ? ((baselineConfig.costPer10k - forecast.agenticCostPer10k) /
+          baselineConfig.costPer10k) *
+        100
+      : 0;
+  const normalizedCostScore = Math.max(15, Math.min(100, 50 + costAdvantagePct * 0.7));
+  const normalizedLatencyScore = Math.max(
+    20,
+    Math.min(100, 55 + forecast.latencyReductionPct * 0.6)
+  );
+  const architectureEfficiencyScore =
+    nodes.length === 0
+      ? 0
+      : Math.round(
+          normalizedCostScore * 0.42 +
+            forecast.reliabilityPct * 0.25 +
+            forecast.validationScorePct * 0.2 +
+            normalizedLatencyScore * 0.13
+        );
+
+  const points: LongTermRoiPoint[] = [
+    {
+      month: 0,
+      monthLabel: 'M0',
+      plannedRuns: forecast.baseMonthlyRuns,
+      effectiveRuns: forecast.effectiveMonthlyRuns,
+      activeTierLabel: 'Initial Rollout',
+      monthlyAgenticCost: 0,
+      monthlyBaselineCost: 0,
+      monthlyReworkSavings: 0,
+      monthlyNetBenefit: -implementationCostUsd,
+      cumulativeAgenticInvestment: implementationCostUsd,
+      cumulativeGrossSavings: 0,
+      cumulativeNetRoiUsd: -implementationCostUsd,
+      roiPct: implementationCostUsd > 0 ? -100 : 0
+    }
+  ];
+
+  let cumulativeOpEx = 0;
+  let cumulativeGrossSavings = 0;
+  let paybackMonth: number | null = null;
+  let breakEvenPoint: LongTermRoiPoint | null = null;
+
+  for (let month = 1; month <= horizonMonths; month++) {
+    const growthFactor = Math.pow(1 + monthlyGrowthRate, month - 1);
+    const plannedRuns = Math.round(forecast.baseMonthlyRuns * growthFactor);
+    const effectiveRuns = Math.max(1_000, Math.round(plannedRuns * forecast.volumeMultiplier));
+    const scale = effectiveRuns / 10_000;
+
+    // Prompt caching & router tuning compound up to 12% unit-cost efficiency over 24 months
+    const maturityEfficiencyMultiplier = Math.max(0.88, 1 - (month - 1) * 0.005);
+    const adjustedAgenticPer10k = forecast.agenticCostPer10k * maturityEfficiencyMultiplier;
+
+    const { monthlyCost: monthlyAgenticCost, tierLabel } =
+      evaluateAgenticTieredMonthlyCost(effectiveRuns, adjustedAgenticPer10k);
+    const monthlyBaselineCost = Number((baselineConfig.costPer10k * scale).toFixed(2));
+
+    // Operational rework avoided by higher reliability & automated validation gates ($0.015 blended exception cost)
+    const monthlyReworkSavings = Number(
+      (effectiveRuns * preventedFailureRatio * 0.015).toFixed(2)
+    );
+
+    const monthlyNetBenefit = Number(
+      (monthlyBaselineCost - monthlyAgenticCost + monthlyReworkSavings).toFixed(2)
+    );
+
+    const prevNetRoi = cumulativeGrossSavings - implementationCostUsd;
+    cumulativeOpEx += monthlyAgenticCost;
+    cumulativeGrossSavings += monthlyNetBenefit;
+
+    const cumulativeAgenticInvestment = Number(
+      (implementationCostUsd + cumulativeOpEx).toFixed(2)
+    );
+    const cumulativeNetRoiUsd = Number(
+      (cumulativeGrossSavings - implementationCostUsd).toFixed(2)
+    );
+    const roiPct =
+      cumulativeAgenticInvestment > 0
+        ? Math.round((cumulativeNetRoiUsd / cumulativeAgenticInvestment) * 100)
+        : 0;
+
+    const point: LongTermRoiPoint = {
+      month,
+      monthLabel: `M${month}`,
+      plannedRuns,
+      effectiveRuns,
+      activeTierLabel: tierLabel,
+      monthlyAgenticCost,
+      monthlyBaselineCost,
+      monthlyReworkSavings,
+      monthlyNetBenefit,
+      cumulativeAgenticInvestment,
+      cumulativeGrossSavings: Number(cumulativeGrossSavings.toFixed(2)),
+      cumulativeNetRoiUsd,
+      roiPct
+    };
+
+    if (paybackMonth === null && cumulativeNetRoiUsd >= 0) {
+      const monthlyDelta = cumulativeNetRoiUsd - prevNetRoi;
+      const fractionalOffset =
+        monthlyDelta > 0 ? Math.max(0, Math.min(1, -prevNetRoi / monthlyDelta)) : 0;
+      paybackMonth = Number((month - 1 + fractionalOffset).toFixed(1));
+      breakEvenPoint = point;
+    }
+
+    points.push(point);
+  }
+
+  const finalPoint = points[points.length - 1];
+
+  return {
+    horizonMonths,
+    baselineId,
+    baselineLabel: baselineConfig.label,
+    monthlyGrowthRatePct,
+    implementationCostUsd,
+    architectureEfficiencyScore,
+    costEfficiencyPct: Math.round(costAdvantagePct),
+    reliabilityAdvantagePts,
+    horizonNetRoiUsd: finalPoint?.cumulativeNetRoiUsd ?? 0,
+    horizonGrossSavingsUsd: finalPoint?.cumulativeGrossSavings ?? 0,
+    horizonAgenticTotalSpendUsd: finalPoint?.cumulativeAgenticInvestment ?? 0,
+    horizonRoiPct: finalPoint?.roiPct ?? 0,
+    paybackMonth,
+    breakEvenPoint,
+    endingMonthlyRuns: finalPoint?.effectiveRuns ?? forecast.effectiveMonthlyRuns,
+    points
+  };
+}
+
 export function buildExecutiveBriefMarkdown(params: {
   nodes: AgentNode[];
   cloudProvider: CloudProviderId;
@@ -856,6 +1083,14 @@ export function buildExecutiveBriefMarkdown(params: {
   const scenario = THROUGHPUT_SCENARIOS[forecast.scenarioId] ?? THROUGHPUT_SCENARIOS.baseline;
   const dateStr = new Date().toISOString().split('T')[0];
   const competitiveRoi = computeCompetitiveRoiBenchmarks(nodes, forecast, selectedCohort);
+  const longTermRoi = computeLongTermRoiProjection({
+    nodes,
+    forecast,
+    horizonMonths: 36,
+    baselineId: 'monolithic',
+    monthlyGrowthRatePct: 3,
+    selectedCohort
+  });
 
   const stageRows = forecast.stageBreakdown
     .map(
@@ -937,6 +1172,15 @@ ${scenario.cons.map((con) => `  - ${con}`).join('\n')}
 | **Execution Reliability** | ${forecast.monolithicReliabilityPct}% | ${forecast.reliabilityPct}% | +${forecast.reliabilityGainPts} pts |
 
 ${comparison?.analysisText ? `> **Benchmark Takeaway:** ${comparison.analysisText}` : ''}
+
+---
+
+## 1B. 36-Month Long-Term ROI Projection (3% MoM Volume Growth vs. Monolithic Baseline)
+
+- **Architecture Efficiency Index:** ${longTermRoi.architectureEfficiencyScore}/100
+- **Initial Implementation & Governance CapEx:** ${formatCurrency(longTermRoi.implementationCostUsd)}
+- **36-Month Cumulative Net ROI Value:** ${longTermRoi.horizonNetRoiUsd >= 0 ? formatCurrency(longTermRoi.horizonNetRoiUsd) : `-${formatCurrency(Math.abs(longTermRoi.horizonNetRoiUsd))}`} (${longTermRoi.horizonRoiPct}% ROI)
+- **Estimated Payback Period:** ${longTermRoi.paybackMonth !== null ? `Month ${longTermRoi.paybackMonth}` : 'Beyond 36 months'}
 
 ---
 

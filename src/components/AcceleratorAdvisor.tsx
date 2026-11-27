@@ -5,6 +5,7 @@ import { CLOUD_PROVIDERS, CloudProviderId } from '../utils/cloudProviders';
 import OpenHandsIntegrationModal, {
   OpenHandsConnectionState
 } from './OpenHandsIntegrationModal';
+import SecurityPostureRadar from './SecurityPostureRadar';
 
 export type AdvisorSubTab = 'advisor' | 'form' | 'chat' | 'governance';
 
@@ -733,6 +734,9 @@ export default function AcceleratorAdvisor({
               <span className="font-mono text-xs inline-block px-2.5 py-1 bg-white border border-gray-300 rounded-none text-gray-700 font-bold">&ge; 80% for compliance</span>
             </div>
           </div>
+
+          {/* Security & Compliance Posture Radar Chart */}
+          <SecurityPostureRadar nodes={nodes} />
 
           {/* Guidelines Checklist */}
           <div className="space-y-4">
