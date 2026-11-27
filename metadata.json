@@ -1,0 +1,6 @@
+{
+  "name": "Agentic Architecture Planner",
+  "description": "A differential architecture builder and evaluator to construct multi-agent systems and optimize application pitches for the Anthropic & AWS Agentic AI Accelerator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

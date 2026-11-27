@@ -1,0 +1,6 @@
+{
+  "summary":  "Implementation plan for reorganizing the workspace into two role-based tabs (Developer & Architect, Business & Finance Owner) beneath a shared top pipeline control bar, adding a Monthly Volume & Spend Cost Calculator, Read-Only Visual Pipeline Summary, and Executive One-Click Summary Export.",
+  "updatedAt":  "2026-11-27T05:44:58.124992693Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}
