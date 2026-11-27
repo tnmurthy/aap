@@ -568,6 +568,78 @@ export const WORKFLOW_PRESETS: WorkflowPreset[] = [
     ]
   },
   {
+    id: 'openhands-pr-resolver',
+    name: 'OpenHands Autonomous PR Resolver',
+    category: 'DevOps · Coding Sandbox',
+    summary: 'GitHub issue triage routed to an OpenHands Docker coding sandbox (bash, editor, browser) with CI validation gate and maintainer HITL PR sign-off.',
+    badge: 'OpenHands',
+    nodes: [
+      {
+        id: 'oh-1',
+        name: 'GitHub Issue Webhook',
+        type: 'trigger',
+        priority: 'critical',
+        model: 'claude-3-5-haiku',
+        description: 'Authenticated GitHub webhook listener verifying HMAC-SHA256 signatures and filtering openhands-fix issue labels with rate limiting.',
+        prompt: 'Verify GitHub webhook bearer and HMAC signature headers, apply 60-calls/minute rate limits, and emit a strict JSON issue payload with repo, branch, and issue body.',
+        tools: []
+      },
+      {
+        id: 'oh-2',
+        name: 'Complexity & Repo Router',
+        type: 'router',
+        priority: 'critical',
+        model: 'claude-3-5-sonnet',
+        description: 'Inspects issue scope, affected modules, and blast radius to route safe bugfixes to OpenHands sandbox or escalate architecture changes.',
+        prompt: 'Classify repository issue complexity, touched file paths, and risk level. Return strict JSON routing payload steering eligible patches to the OpenHands CodeAct sandbox.',
+        tools: ['Web Search Grounding'],
+        routerCondition: 'If Autonomous Patch Eligible'
+      },
+      {
+        id: 'oh-3',
+        name: 'OpenHands Sandboxed Coding Agent',
+        type: 'worker',
+        priority: 'critical',
+        model: 'claude-3-5-sonnet',
+        description: 'Executes OpenHands CodeActAgent inside an isolated Docker microVM with Bash shell, file editor, headless browser, and local test runner.',
+        prompt: 'Clone target repository inside the OpenHands Docker sandbox, reproduce the issue via unit tests, apply minimal code edits using the file editor, and run test suites. Return structured JSON diff and test logs.',
+        tools: ['Code Interpreter Execution', 'File IO Workspace Reader', 'Web Search Grounding']
+      },
+      {
+        id: 'oh-4',
+        name: 'CI Test & Diff Validation Gate',
+        type: 'validation_gate',
+        priority: 'high',
+        model: 'claude-3-5-haiku',
+        description: 'Blocks downstream PR publication unless unit tests, TypeScript lint, security scan, and diff-size guardrails pass with < 1.0% failure rate.',
+        prompt: 'Verify all unit tests pass, zero lint/type errors exist, no secrets or protected config files were modified, and diff stays within threshold. Return structured pass/fail assertion payload.',
+        tools: [],
+        validationThresholdType: 'error_rate',
+        validationThresholdValue: '< 1.0%'
+      },
+      {
+        id: 'oh-5',
+        name: 'HITL Maintainer PR Approval',
+        type: 'hitl',
+        priority: 'high',
+        model: 'claude-3-5-sonnet',
+        description: 'Opens a draft PR and pauses merge execution for senior maintainer code review and explicit sign-off via Slack or GitHub approval.',
+        prompt: 'Lock branch merge state and post an interactive diff review card to Slack and GitHub PR comments. Return explicit maintainer approval or revision schema upon callback.',
+        tools: ['Slack Integration Router']
+      },
+      {
+        id: 'oh-6',
+        name: 'PR Summary Synthesizer',
+        type: 'synthesizer',
+        priority: 'medium',
+        model: 'claude-3-5-haiku',
+        description: 'Compiles root-cause diagnosis, modified files, test verification output, and OpenHands EventStream telemetry into the final PR description.',
+        prompt: 'Aggregate verified git diff, CI test output, and maintainer notes into a clean JSON PR summary and release changelog entry.',
+        tools: ['File IO Workspace Reader']
+      }
+    ]
+  },
+  {
     id: 'stress-test-bottleneck',
     name: 'Audit & Reorder Stress Test',
     category: 'Demo · Fix Issues',

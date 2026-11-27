@@ -683,7 +683,10 @@ export function detectIndustryCohort(nodes: AgentNode[]): Exclude<IndustryCohort
   }
   if (
     text.includes('github') ||
+    text.includes('openhands') ||
+    text.includes('codeact') ||
     text.includes('pull_request') ||
+    text.includes('maintainer') ||
     text.includes('diff') ||
     text.includes('cve') ||
     text.includes('pr ')

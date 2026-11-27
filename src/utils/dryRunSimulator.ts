@@ -12,6 +12,61 @@ export interface SamplePayloadPreset {
 export function getSamplePayloadsForPipeline(nodes: AgentNode[]): SamplePayloadPreset[] {
   const joinedNames = nodes.map((n) => `${n.name} ${n.description}`).join(' ').toLowerCase();
 
+  if (joinedNames.includes('openhands') || joinedNames.includes('codeact')) {
+    return [
+      {
+        id: 'openhands-bugfix-pr',
+        label: 'GitHub Bugfix Issue #418 (OpenHands)',
+        description: 'Reproducible backend idempotency bug eligible for OpenHands sandbox patch & draft PR.',
+        recommendedScenario: 'normal',
+        payload: {
+          requestId: 'req_oh_pr_418',
+          authHeader: 'Bearer tok_gh_app_openhands_91e',
+          repository: 'acme/logistics-core',
+          baseBranch: 'main',
+          issueNumber: 418,
+          issueTitle: 'Fix retry idempotency key mismatch on hub reroute webhook',
+          labels: ['bug', 'openhands-fix'],
+          sandboxImage: 'docker.all-hands.dev/all-hands-ai/runtime:0.32-nikolaik',
+          maxBudgetUsd: 2.5
+        }
+      },
+      {
+        id: 'openhands-security-hitl',
+        label: 'Auth Middleware Patch #512 (Maintainer HITL)',
+        description: 'Security-sensitive auth change requiring mandatory senior maintainer PR sign-off.',
+        recommendedScenario: 'high_liability',
+        payload: {
+          requestId: 'req_oh_sec_512',
+          authHeader: 'Bearer tok_gh_app_openhands_91e',
+          repository: 'acme/payments-gateway',
+          baseBranch: 'main',
+          issueNumber: 512,
+          issueTitle: 'Rotate JWT audience check in webhook authorizer middleware',
+          labels: ['security', 'openhands-fix'],
+          touchedSensitivePaths: ['src/auth/jwtVerifier.ts'],
+          priorityFlag: 'HIGH_LIABILITY'
+        }
+      },
+      {
+        id: 'openhands-ci-gate-breach',
+        label: 'Failing Unit Test Diff (CI Gate Block)',
+        description: 'Simulates a generated patch that breaks regression tests to verify CI Validation Gate quarantine.',
+        recommendedScenario: 'gate_breach',
+        payload: {
+          requestId: 'req_oh_ci_err_209',
+          authHeader: 'Bearer tok_gh_app_openhands_91e',
+          repository: 'acme/logistics-core',
+          issueNumber: 209,
+          issueTitle: 'Refactor tariff rate cache serializer',
+          ciTestsPassed: false,
+          failedTests: ['tests/tariffCache.spec.ts:84'],
+          diffLinesChanged: 640
+        }
+      }
+    ];
+  }
+
   if (
     joinedNames.includes('waybill') ||
     joinedNames.includes('customs') ||

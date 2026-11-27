@@ -6,12 +6,10 @@ import { GoogleGenAI, Type, GenerateContentParameters } from "@google/genai";
 
 dotenv.config();
 
-process.env.NODE_ENV = process.env.NODE_ENV || "production";
-
 const app = express();
 app.use(express.json());
 
-const PORT = Number(process.env.PORT) || 3060;
+const PORT = 3000;
 
 // Active Gemini models from @google/genai guidance
 const PRIMARY_MODEL = "gemini-4-hydrogen";
@@ -497,7 +495,7 @@ Architect:`;
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
-      server: { middlewareMode: true, allowedHosts: true },
+      server: { middlewareMode: true },
       appType: "spa",
     });
     app.use(vite.middlewares);

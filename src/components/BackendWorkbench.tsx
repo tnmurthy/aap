@@ -44,8 +44,14 @@ import {
   CloudProviderId
 } from '../utils/cloudProviders';
 import { generateCloudInfraCode } from '../utils/cloudInfraCodeGenerator';
+import {
+  generateOpenHandsArtifacts,
+  OpenHandsArtifactFormat
+} from '../utils/openhandsCodeGenerator';
 import EndpointSimulatorPanel from './EndpointSimulatorPanel';
 import ArchitectureDiagramsPanel from './ArchitectureDiagramsPanel';
+
+export type SpecFormatTab = 'infra' | 'openhands' | 'asl' | 'openapi' | 'iam' | 'manifest';
 
 interface BackendWorkbenchProps {
   nodes: AgentNode[];
@@ -53,10 +59,10 @@ interface BackendWorkbenchProps {
   onCloudProviderChange?: (provider: CloudProviderId) => void;
   onDryRunNodeStatesChange?: (states: Record<string, DryRunNodeStatus>) => void;
   onImportNodes?: (nodes: AgentNode[]) => void;
+  requestedSpecFormat?: { format: SpecFormatTab; nonce: number } | null;
 }
 
 type WorkbenchTab = 'spec' | 'diagrams' | 'dryrun' | 'endpoint';
-type SpecFormatTab = 'asl' | 'infra' | 'openapi' | 'iam' | 'manifest';
 type RunOverallStatus =
   | 'idle'
   | 'running'
@@ -113,12 +119,20 @@ export default function BackendWorkbench({
   cloudProvider: controlledCloudProvider,
   onCloudProviderChange,
   onDryRunNodeStatesChange,
-  onImportNodes
+  onImportNodes,
+  requestedSpecFormat
 }: BackendWorkbenchProps) {
   const [activeTab, setActiveTab] = useState<WorkbenchTab>('spec');
   const [internalCloudProvider, setInternalCloudProvider] = useState<CloudProviderId>('aws');
   const [specFormat, setSpecFormat] = useState<SpecFormatTab>('infra');
+  const [openHandsFormat, setOpenHandsFormat] = useState<OpenHandsArtifactFormat>('python_sdk');
   const [copiedSpec, setCopiedSpec] = useState(false);
+
+  useEffect(() => {
+    if (!requestedSpecFormat) return;
+    setActiveTab('spec');
+    setSpecFormat(requestedSpecFormat.format);
+  }, [requestedSpecFormat]);
   const [importFeedback, setImportFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -144,6 +158,11 @@ export default function BackendWorkbench({
     [nodes, cloudProvider]
   );
 
+  const openHandsBundle = useMemo(
+    () => generateOpenHandsArtifacts(nodes, cloudProvider),
+    [nodes, cloudProvider]
+  );
+
   const activeSpecArtifact = useMemo(() => {
     switch (specFormat) {
       case 'infra':
@@ -155,6 +174,17 @@ export default function BackendWorkbench({
           mimeType: 'text/typescript;charset=utf-8',
           copyLabel: 'Copy Code'
         };
+      case 'openhands': {
+        const oh = openHandsBundle[openHandsFormat];
+        return {
+          filename: oh.filename,
+          title: oh.title,
+          subtitle: oh.subtitle,
+          content: oh.code,
+          mimeType: oh.mimeType,
+          copyLabel: oh.copyLabel
+        };
+      }
       case 'asl':
         return {
           filename: activeCloud.orchestratorFilename,
@@ -193,7 +223,15 @@ export default function BackendWorkbench({
           copyLabel: 'Copy JSON'
         };
     }
-  }, [specFormat, specBundle, infraCodeBundle, activeCloud, cloudProvider]);
+  }, [
+    specFormat,
+    specBundle,
+    infraCodeBundle,
+    openHandsBundle,
+    openHandsFormat,
+    activeCloud,
+    cloudProvider
+  ]);
 
   // Dry-Run Simulator State
   const samplePayloads = useMemo(() => getSamplePayloadsForPipeline(nodes), [nodes]);
@@ -826,6 +864,7 @@ export default function BackendWorkbench({
                 {(
                   [
                     { id: 'infra', label: `LLD Infra Code (${activeCloud.serverlessCompute})`, icon: Terminal },
+                    { id: 'openhands', label: 'OpenHands Runtime & SDK', icon: Cpu },
                     { id: 'asl', label: activeCloud.orchestratorSpecLabel, icon: Braces },
                     { id: 'openapi', label: 'OpenAPI 3.1 Contracts', icon: FileJson },
                     { id: 'iam', label: activeCloud.iamServiceLabel, icon: Lock },
@@ -920,6 +959,45 @@ export default function BackendWorkbench({
                 >
                   Dismiss
                 </button>
+              </div>
+            )}
+
+            {specFormat === 'openhands' && (
+              <div
+                className="px-4 py-2.5 border-b border-gray-200 bg-[#fdfdfc] flex flex-wrap items-center justify-between gap-3"
+                id="openhands-artifact-subbar"
+              >
+                <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="OpenHands Export Formats">
+                  {(
+                    [
+                      { id: 'python_sdk', label: 'Python SDK Agent' },
+                      { id: 'docker_compose', label: 'Docker Sandbox Compose' },
+                      { id: 'github_action', label: 'GitHub Action CLI' }
+                    ] as const
+                  ).map((sub) => {
+                    const isSubActive = openHandsFormat === sub.id;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        role="tab"
+                        id={`btn-openhands-${sub.id}`}
+                        aria-selected={isSubActive}
+                        onClick={() => setOpenHandsFormat(sub.id)}
+                        className={`px-3 py-1 text-[10px] font-sans font-bold uppercase tracking-wider border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                          isSubActive
+                            ? 'bg-[#1a1a1a] text-white border-[#1a1a1a]'
+                            : 'bg-white text-gray-600 border-gray-300 hover:border-[#1a1a1a] hover:text-[#1a1a1a]'
+                        }`}
+                      >
+                        {sub.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="text-[10.5px] font-mono text-gray-500">
+                  CodeActAgent · EventStream · {activeCloud.llmService}
+                </span>
               </div>
             )}
 

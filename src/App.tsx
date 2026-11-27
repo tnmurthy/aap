@@ -10,7 +10,7 @@ import {
 import { AgentNode, NodeType, DifferentialComparison, EvaluationReport, PitchForm, ChatMessage, DryRunNodeStatus } from './types';
 import ArchitectureCanvas, { loadSavedArchitectureNodes } from './components/ArchitectureCanvas';
 import AcceleratorAdvisor from './components/AcceleratorAdvisor';
-import BackendWorkbench from './components/BackendWorkbench';
+import BackendWorkbench, { SpecFormatTab } from './components/BackendWorkbench';
 import BusinessFinanceView from './components/BusinessFinanceView';
 import { getDefaultPriorityForNode, validateAllWorkflows } from './utils/workflowValidator';
 import { WORKFLOW_PRESETS, clonePresetNodes } from './data/workflowPresets';
@@ -57,6 +57,19 @@ export default function App() {
   const [cloudProvider, setCloudProvider] = useState<CloudProviderId>(() => loadSavedCloudProvider());
   const [activeRoleTab, setActiveRoleTab] = useState<RoleWorkspaceTab>('developer');
   const [monthlyRuns, setMonthlyRuns] = useState<number>(100_000);
+  const [workbenchSpecRequest, setWorkbenchSpecRequest] = useState<{
+    format: SpecFormatTab;
+    nonce: number;
+  } | null>(null);
+
+  const handleOpenOpenHandsWorkbench = () => {
+    setActiveRoleTab('developer');
+    setWorkbenchSpecRequest({ format: 'openhands', nonce: Date.now() });
+    window.setTimeout(() => {
+      const target = document.getElementById('panel-backend-spec');
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
 
   const activeCloud = CLOUD_PROVIDERS[cloudProvider];
 
@@ -504,6 +517,10 @@ export default function App() {
                   isSendingChat={isSendingChat}
                   allowedTabs={['governance', 'chat']}
                   defaultTab="governance"
+                  cloudProvider={cloudProvider}
+                  showAgenticIntegration={true}
+                  onLoadOpenHandsPreset={() => handleSelectSharedPreset('openhands-pr-resolver')}
+                  onOpenOpenHandsWorkbench={handleOpenOpenHandsWorkbench}
                 />
               </div>
             </aside>
@@ -515,6 +532,7 @@ export default function App() {
             cloudProvider={cloudProvider}
             onCloudProviderChange={setCloudProvider}
             onDryRunNodeStatesChange={setDryRunNodeStates}
+            requestedSpecFormat={workbenchSpecRequest}
             onImportNodes={(importedNodes) => {
               setNodes(importedNodes);
               evaluatePipeline(importedNodes, { forceRefresh: false });

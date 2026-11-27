@@ -1,6 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Award, Briefcase, ChevronRight, HelpCircle, MessageSquare, Send, ShieldAlert, Sparkles, Terminal, FileText, CheckCircle, Shield, Lock, XCircle } from 'lucide-react';
+import { Award, Briefcase, ChevronRight, Cpu, HelpCircle, Layers, MessageSquare, PlugZap, Send, ShieldAlert, Sparkles, Terminal, FileText, CheckCircle, XCircle } from 'lucide-react';
 import { PitchForm, ChatMessage, EvaluationReport, AgentNode } from '../types';
+import { CLOUD_PROVIDERS, CloudProviderId } from '../utils/cloudProviders';
+import OpenHandsIntegrationModal, {
+  OpenHandsConnectionState
+} from './OpenHandsIntegrationModal';
 
 export type AdvisorSubTab = 'advisor' | 'form' | 'chat' | 'governance';
 
@@ -28,6 +32,10 @@ interface AcceleratorAdvisorProps {
   isSendingChat: boolean;
   allowedTabs?: AdvisorSubTab[];
   defaultTab?: AdvisorSubTab;
+  cloudProvider?: CloudProviderId;
+  showAgenticIntegration?: boolean;
+  onLoadOpenHandsPreset?: () => void;
+  onOpenOpenHandsWorkbench?: () => void;
 }
 
 const scoreMetrics = [
@@ -55,12 +63,26 @@ export default function AcceleratorAdvisor({
   onSendMessage,
   isSendingChat,
   allowedTabs,
-  defaultTab
+  defaultTab,
+  cloudProvider = 'aws',
+  showAgenticIntegration = false,
+  onLoadOpenHandsPreset,
+  onOpenOpenHandsWorkbench
 }: AcceleratorAdvisorProps) {
   const visibleTabs: AdvisorSubTab[] =
     allowedTabs && allowedTabs.length > 0
       ? allowedTabs
       : ['advisor', 'form', 'chat', 'governance'];
+
+  const activeCloud = CLOUD_PROVIDERS[cloudProvider];
+  const [openHandsModalOpen, setOpenHandsModalOpen] = useState(false);
+  const [openHandsStatus, setOpenHandsStatus] =
+    useState<OpenHandsConnectionState>('ready');
+  const [openHandsEndpoint, setOpenHandsEndpoint] = useState('http://localhost:3001');
+
+  const isOpenHandsPresetActive = nodes.some((n) =>
+    n.name.toLowerCase().includes('openhands')
+  );
 
   // Local Form state
   const [formState, setFormState] = useState<PitchForm>({
@@ -179,6 +201,87 @@ export default function AcceleratorAdvisor({
 
   return (
     <div className="space-y-6" id="accelerator-advisor-widget">
+      {/* Agentic Integration Section (OpenHands Autonomous Runtime) */}
+      {showAgenticIntegration && (
+        <section
+          id="agentic-integration-panel"
+          className="border border-[#1a1a1a] bg-[#fdfdfc] p-4 space-y-3"
+        >
+          <div className="flex items-start justify-between gap-2 border-b border-gray-200 pb-2.5">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5">
+                <Cpu className="h-3.5 w-3.5 text-[#1a1a1a] shrink-0" />
+                <h3 className="text-[10px] font-sans font-bold uppercase tracking-[0.18em] text-[#1a1a1a]">
+                  Agentic Integration
+                </h3>
+              </div>
+              <p className="text-xs font-serif italic text-[#1a1a1a]">
+                OpenHands Autonomous Runtime
+              </p>
+            </div>
+
+            {/* Visual Status Indicator (Semantic icon + explicit text label) */}
+            <div
+              id="openhands-status-indicator"
+              className="inline-flex items-center gap-1.5 text-[10px] font-sans font-bold uppercase tracking-wider shrink-0"
+            >
+              {openHandsStatus === 'connected' ? (
+                <>
+                  <CheckCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <span className="text-emerald-800">Connected</span>
+                </>
+              ) : (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="inline-block w-2 h-2 bg-amber-500 shrink-0"
+                  />
+                  <span className="text-amber-800">Ready</span>
+                </>
+              )}
+            </div>
+          </div>
+
+          <p className="text-[11.5px] font-serif text-gray-600 leading-snug">
+            Autonomously execute and iterate on generated{' '}
+            <strong className="text-[#1a1a1a]">{activeCloud.shortName}</strong>{' '}
+            ({activeCloud.serverlessCompute}) LLD code inside an isolated Docker sandbox.
+          </p>
+
+          <div className="flex items-center gap-2 text-[10.5px] font-mono tabular-nums text-gray-500">
+            <span>{nodes.length} stages</span>
+            <span aria-hidden="true" className="text-gray-300">·</span>
+            <span className="truncate">{openHandsEndpoint}</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              id="btn-openhands-quickstart"
+              onClick={() => setOpenHandsModalOpen(true)}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-[10px] font-sans font-bold uppercase tracking-[0.14em] bg-[#1a1a1a] text-white border border-[#1a1a1a] hover:bg-gray-800 transition cursor-pointer whitespace-nowrap"
+            >
+              <PlugZap className="h-3.5 w-3.5 shrink-0" />
+              {openHandsStatus === 'connected'
+                ? 'Manage OpenHands'
+                : 'Connect OpenHands'}
+            </button>
+            {onLoadOpenHandsPreset && !isOpenHandsPresetActive && (
+              <button
+                type="button"
+                id="btn-sidebar-load-openhands-canvas"
+                onClick={onLoadOpenHandsPreset}
+                title="Load OpenHands Autonomous PR Resolver preset onto the canvas"
+                className="inline-flex items-center justify-center gap-1 px-2.5 py-2 text-[10px] font-sans font-bold uppercase tracking-wider bg-white text-[#1a1a1a] border border-gray-300 hover:border-[#1a1a1a] transition cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Layers className="h-3.5 w-3.5 shrink-0" />
+                Load Canvas
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Navigation Inside Widget */}
       <div className="flex flex-wrap border-b border-gray-200 gap-6">
         {visibleTabs.includes('advisor') && (
@@ -807,6 +910,23 @@ export default function AcceleratorAdvisor({
           </div>
         </div>
       )}
+
+      {/* OpenHands Quick-Start & Autonomous Execution Loop Modal */}
+      <OpenHandsIntegrationModal
+        isOpen={openHandsModalOpen}
+        onClose={() => setOpenHandsModalOpen(false)}
+        nodes={nodes}
+        cloudProvider={cloudProvider}
+        connectionState={openHandsStatus}
+        runtimeEndpoint={openHandsEndpoint}
+        onRuntimeEndpointChange={setOpenHandsEndpoint}
+        onToggleConnection={() =>
+          setOpenHandsStatus((prev) => (prev === 'connected' ? 'ready' : 'connected'))
+        }
+        onLoadOpenHandsPreset={onLoadOpenHandsPreset}
+        onOpenOpenHandsWorkbench={onOpenOpenHandsWorkbench}
+        isOpenHandsPresetActive={isOpenHandsPresetActive}
+      />
     </div>
   );
 }
